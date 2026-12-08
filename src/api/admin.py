@@ -1,14 +1,42 @@
 """
 API de Administración - facturalo.pro
 """
-from fastapi import APIRouter, Depends, HTTPException
+import hmac
+import os
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from src.api.dependencies import get_db
 from src.models.models import Emisor
 from src.api.v1.auth import generar_api_credentials
 
-router = APIRouter(prefix="/admin", tags=["Administración"])
+
+def verificar_admin(x_admin_key: Optional[str] = Header(None, alias="X-Admin-Key")):
+    """Exige la clave de administrador en la cabecera X-Admin-Key.
+
+    La clave vive SOLO en la variable de entorno ADMIN_API_KEY (sin valor por defecto).
+    Si la variable no está definida, el router queda cerrado: todo responde 401.
+    La respuesta es la misma para clave ausente, incorrecta o no configurada.
+    """
+    esperada = os.environ.get("ADMIN_API_KEY", "")
+    recibida = x_admin_key or ""
+    # Comparar en bytes y en tiempo constante (compare_digest con str solo admite ASCII).
+    ok = bool(esperada) and bool(recibida) and hmac.compare_digest(
+        recibida.encode("utf-8"), esperada.encode("utf-8")
+    )
+    if not ok:
+        raise HTTPException(status_code=401, detail="No autorizado")
+
+
+# La dependencia va en el router: cubre todas las rutas /admin/*, actuales y futuras,
+# y se evalúa antes de validar parámetros o consultar la base de datos.
+router = APIRouter(
+    prefix="/admin",
+    tags=["Administración"],
+    dependencies=[Depends(verificar_admin)],
+)
 
 
 @router.post("/emisor/{emisor_id}/activar-api")
