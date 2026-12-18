@@ -14,6 +14,7 @@ import time
 from src.api.dependencies import get_db
 from src.models.models import Emisor, Comprobante, LineaDetalle, Cliente, ApiLog, ResumenDiario, Certificado
 from src.api.v1.auth import verificar_api_key
+from src.services.suspension import exigir_emision_habilitada
 from src.api.v1.schemas import (
     ComprobanteRequest, ComprobanteResponse, ErrorResponse,
     AnularRequest, ComprobanteData, ArchivosData
@@ -25,6 +26,14 @@ from src.api.v1.pdf_generator import generar_pdf_comprobante
 PERU_TZ = timedelta(hours=-5)
 
 router = APIRouter(prefix="/comprobantes", tags=["Comprobantes"])
+
+
+async def verificar_api_key_emision(emisor: Emisor = Depends(verificar_api_key)) -> Emisor:
+    """Igual que verificar_api_key y, ADEMÁS, exige que el emisor no tenga la emisión
+    suspendida (config_json.emision_suspendida). Solo para lo que envía algo NUEVO a SUNAT:
+    emitir, anular y resumen diario. Consultas y descargas siguen con verificar_api_key."""
+    exigir_emision_habilitada(emisor, via="api_v1")
+    return emisor
 
 
 def log_api_call(db: Session, emisor_id: str, request: Request, 
@@ -83,7 +92,7 @@ Emite un comprobante electrónico (Factura, Boleta, NC, ND) y lo envía a SUNAT.
 async def emitir_comprobante(
     data: ComprobanteRequest,
     request: Request,
-    emisor: Emisor = Depends(verificar_api_key),
+    emisor: Emisor = Depends(verificar_api_key_emision),
     db: Session = Depends(get_db)
 ):
     """Emite un comprobante electrónico"""
@@ -704,7 +713,7 @@ async def enlace_publico(
 )
 async def anular_comprobante(
     data: AnularRequest,
-    emisor: Emisor = Depends(verificar_api_key),
+    emisor: Emisor = Depends(verificar_api_key_emision),
     db: Session = Depends(get_db)
 ):
     """Anula un comprobante"""
@@ -796,7 +805,7 @@ Retorna `{ ok, ticket, zip_name, boletas_incluidas }`.
 async def enviar_resumen_diario_endpoint(
     data: ResumenDiarioRequest,
     request: Request,
-    emisor: Emisor = Depends(verificar_api_key),
+    emisor: Emisor = Depends(verificar_api_key_emision),
     db: Session = Depends(get_db)
 ):
     from cryptography.fernet import Fernet
