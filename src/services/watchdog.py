@@ -24,6 +24,7 @@ from sqlalchemy import func
 
 from src.core.config import settings
 from src.services.telegram_notify import enviar_telegram
+from src.services.suspension import emision_suspendida
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,11 @@ def check_no_emitio(db, r, enviar, report):
         em = db.query(Emisor).filter(Emisor.ruc == ruc).first()
         if not em:
             continue
+        if emision_suspendida(em):
+            # Suspendido a propósito (falta de pago): que no emita NO es una anomalía → no avisar.
+            _resolver(r, f"noemision:{ruc}")
+            report[f"noemision:{ruc}"] = {"alerta": False, "suspendido": True}
+            continue
         n = (db.query(func.count(Comprobante.id))
              .filter(Comprobante.emisor_id == em.id, Comprobante.creado_en >= hoy0).scalar()) or 0
         msg = f"🟡 {nombre} no ha emitido comprobantes hoy (suele emitir a diario)."
@@ -234,6 +240,8 @@ def construir_snapshot(db):
         if not em:
             clientes.append({"ruc": ruc, "nombre": nombre, "falta_emisor": True})
             continue
+        if emision_suspendida(em):
+            continue  # suspendido a propósito: fuera del tablero /revisar mientras dure
         base = db.query(Comprobante).filter(Comprobante.emisor_id == em.id)
         ultimo_ayer = (base.filter(Comprobante.creado_en >= ayer0, Comprobante.creado_en < hoy0)
                        .order_by(Comprobante.creado_en.desc()).first())
