@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, defer
 
 from src.api.dependencies import get_db
 from src.api.auth_utils import obtener_emisor_actual
+from src.services.suspension import respuesta_suspension
 from src.api.frontend import templates
 from src.models.models import (
     Emisor, Comprobante, GuiaRemision, GuiaRemisionItem, GuiaRemisionDocRelacionado,
@@ -277,6 +278,11 @@ async def guias_emitir(request: Request, db: Session = Depends(get_db)):
     except Exception:
         return JSONResponse({"exito": False, "error": "No autorizado"}, status_code=401)
 
+    # Emisión suspendida: se corta ANTES de crear o enviar la guía.
+    _bloqueo = respuesta_suspension(emisor, via="dashboard_guia_emitir")
+    if _bloqueo:
+        return _bloqueo
+
     data = await request.json()
     error = _validar_payload_gre(data, emisor)
     if error:
@@ -301,6 +307,11 @@ async def guias_reintentar(guia_id: str, request: Request, db: Session = Depends
         emisor = await obtener_emisor_actual(request, db)
     except Exception:
         return JSONResponse({"exito": False, "error": "No autorizado"}, status_code=401)
+
+    # Emisión suspendida: no se reintenta ninguna guía de ese emisor.
+    _bloqueo = respuesta_suspension(emisor, via="dashboard_guia_reintentar")
+    if _bloqueo:
+        return _bloqueo
 
     guia = (
         db.query(GuiaRemision)

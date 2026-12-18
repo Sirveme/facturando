@@ -28,6 +28,7 @@ from src.api.dependencies import get_db
 from src.models.models import Comprobante, LineaDetalle, Emisor, Certificado, LogEnvio, RespuestaSunat, Cliente, Producto
 from src.services.sunat_service import SunatService
 from src.api.auth_utils import obtener_emisor_actual
+from src.services.suspension import respuesta_suspension
 
 # Verificar Celery disponible
 try:
@@ -254,6 +255,12 @@ async def reenviar_comprobante(
     if not comprobante:
         raise HTTPException(status_code=404, detail="Comprobante no encontrado")
     
+    # Emisión suspendida: no se reenvía nada de ese emisor (el comprobante queda intacto).
+    _emisor_comp = db.query(Emisor).filter(Emisor.id == comprobante.emisor_id).first()
+    _bloqueo = respuesta_suspension(_emisor_comp, via="dashboard_reenviar")
+    if _bloqueo:
+        return _bloqueo
+
     # Validar que no esté aceptado
     if comprobante.estado == "aceptado":
         raise HTTPException(
@@ -301,6 +308,11 @@ async def reenviar_todos_rechazados(
     if not emisor:
         raise HTTPException(status_code=404, detail="Emisor no encontrado")
     
+
+    # Emisión suspendida: no se reenvía nada de ese emisor (los comprobantes quedan intactos).
+    _bloqueo = respuesta_suspension(emisor, via="dashboard_reenviar_rechazados")
+    if _bloqueo:
+        return _bloqueo
 
     limite_reintento = datetime.now() - timedelta(minutes=1)
     
@@ -654,6 +666,11 @@ async def emitir_comprobante(
 
     if not emisor:
         raise HTTPException(status_code=404, detail="No hay emisor configurado")
+
+    # Emisión suspendida: se corta ANTES de reservar correlativo o crear el comprobante.
+    _bloqueo = respuesta_suspension(emisor, via="dashboard_emitir")
+    if _bloqueo:
+        return _bloqueo
     
     # Obtener siguiente número (máximo actual + 1)
     from sqlalchemy import func
@@ -1104,6 +1121,11 @@ async def emitir_nota_credito(
     
     emisor = await obtener_emisor_actual(request, db)
     
+    # Emisión suspendida: se corta ANTES de reservar correlativo o crear la nota.
+    _bloqueo = respuesta_suspension(emisor, via="dashboard_nota_credito")
+    if _bloqueo:
+        return _bloqueo
+
     # Validar comprobante de referencia
     comprobante_ref_id = data.get('comprobante_ref_id')
     if not comprobante_ref_id:
