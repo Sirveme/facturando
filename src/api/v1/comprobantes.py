@@ -770,7 +770,7 @@ async def buscar_por_referencia(
             "id": comprobante.id,
             "numero_formato": f"{comprobante.serie}-{comprobante.numero:08d}",
             "estado": comprobante.estado,
-            "total": float(comprobante.total),
+            "total": float(comprobante.monto_total or 0),
             "referencia_externa": comprobante.referencia_externa
         }
     }
