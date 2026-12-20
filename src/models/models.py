@@ -969,3 +969,25 @@ class SuscFeature(Base):
     valor     = Column(String(255))
     creado_en = Column(DateTime, default=utc_now)
     __table_args__ = (UniqueConstraint('plan_id', 'clave', name='uq_susc_feature'),)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# CREDENCIALES ADICIONALES DE LA API v1 (una por integración: PagoOK, …).
+# Tabla creada vía sql/zClaude-credenciales-api.sql. ADITIVA: la credencial
+# principal sigue en emisor.api_key / emisor.api_secret y no cambia.
+# ════════════════════════════════════════════════════════════════════════════
+class EmisorApiCredencial(Base):
+    """Credencial extra de un emisor para la API v1, con etiqueta y revocación propia.
+    Se guarda solo el hash sha256 del secret (igual que emisor.api_secret)."""
+    __tablename__ = 'emisor_api_credencial'
+    id              = Column(String(36), primary_key=True, default=gen_uuid)
+    emisor_id       = Column(String(36), ForeignKey('emisor.id'), nullable=False)
+    etiqueta        = Column(String(60), nullable=False)                 # 'PagoOK'
+    api_key         = Column(String(64), nullable=False, unique=True)
+    api_secret_hash = Column(String(64), nullable=False)
+    activa          = Column(Boolean, nullable=False, default=True)
+    creado_en       = Column(DateTime(timezone=True), default=utc_now)
+    ultimo_uso_en   = Column(DateTime(timezone=True))
+    revocada_en     = Column(DateTime(timezone=True))
+    notas           = Column(Text)
+    __table_args__ = (Index('idx_emisor_api_credencial_emisor', 'emisor_id'),)
